@@ -37,6 +37,8 @@ Local HTTP development requires a debug build, which permits cleartext traffic; 
 
 ## Build an APK
 
+Requires Android 7.0 (API 24) or newer on the phone. For a prebuilt APK, open the latest successful [Android build](https://github.com/shammadahmed/zeelinks-warehouse/actions/workflows/android.yml), download the `zeelinks-warehouse-android` artifact, and extract `build/app/outputs/flutter-apk/app-release.apk`. Transfer that APK to your phone to install it.
+
 ```bash
 cd mobile
 flutter pub get
