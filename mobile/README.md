@@ -19,7 +19,7 @@ The application talks directly to the existing REST API. It does not embed the R
 
 ## Run
 
-Install Flutter **3.50 or newer** (Dart 3.14 or newer) and an Android SDK/JDK supported by that Flutter version, then connect an Android device with USB debugging enabled or start an emulator:
+Install Flutter **3.50 or newer** (Dart 3.14 or newer), **JDK 21**, and an Android SDK, then connect an Android device with USB debugging enabled or start an emulator. Set `JAVA_HOME` to JDK 21 (the Android lint tooling requires Java 21), or configure Flutter with `flutter config --jdk-dir=/path/to/jdk-21`:
 
 ```bash
 cd mobile
