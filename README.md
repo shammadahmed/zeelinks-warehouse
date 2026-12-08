@@ -4,6 +4,9 @@ A small on-premises asset registration prototype built with **React, FastAPI, an
 
 ## Features
 
+- Operator login and logout with password hashing, revocable server-side sessions, and authenticated access to records and photographs.
+- Structured API errors, field-level validation feedback, request references, retry controls, and a fallback screen for rendering failures.
+
 - Register an Asset ID, category (including custom categories), and photograph.
 - Server-generated UTC creation date and time; device-local display in the dashboard.
 - Case-insensitive, unique Asset IDs; duplicate records return a clear error.
@@ -58,16 +61,24 @@ npm ci
 
 On Windows, use `python` instead of `python3`, and activate with `.venv\Scripts\Activate.ps1` in PowerShell or `.venv\Scripts\activate.bat` in Command Prompt.
 
-### 2. Build and start
+### 2. Create an operator account
+
+```bash
+python -m server.manage operator
+```
+
+Enter and confirm a password of at least 12 characters when prompted. There is no default account or password. Run this command again to reset an account’s password and revoke its sessions, or use a different username to create another operator. All operators can view, create, edit, and delete warehouse assets. Use the same `DATA_DIR` for account creation and the server.
+
+### 3. Build and start
 
 ```bash
 npm run build
 python -m uvicorn server.app:app --host 0.0.0.0 --port 3001
 ```
 
-Open **http://localhost:3001**. The database and upload directory are created automatically. The register starts empty; add your own records or load the optional demo below. Restart the server after building a frontend for the first time, because FastAPI mounts `dist/` at startup.
+Open **http://localhost:3001**. The database and upload directory are created automatically. Sign in with the account you created. The register starts empty; add your own records or load the optional demo below. Restart the server after building a frontend for the first time, because FastAPI mounts `dist/` at startup.
 
-### 3. Optional demo records
+### 4. Optional demo records
 
 With the server running, open a second terminal:
 
@@ -76,7 +87,7 @@ source .venv/bin/activate
 python scripts/seed.py
 ```
 
-This adds six records with `DEMO-` IDs and bundled original illustrations. It skips existing demo IDs and works offline. These are demonstration records; they are not real inventory or real asset photographs. Their timestamps reflect when the seed API calls run. Run the demo against a separate `DATA_DIR` if you want to keep real inventory empty.
+The script prompts for your warehouse username and password. This adds six records with `DEMO-` IDs and bundled original illustrations. It skips existing demo IDs and works offline. These are demonstration records; they are not real inventory or real asset photographs. Their timestamps reflect when the seed API calls run. Run the demo against a separate `DATA_DIR` if you want to keep real inventory empty.
 
 ## Development
 
@@ -142,10 +153,39 @@ SQLite is appropriate for a single on-premises prototype: zero database service 
 
 Asset IDs are 1–80 characters and start with a letter or number. Letters, numbers, spaces, dots, underscores, dashes, and slashes are allowed. Search treats `%`, `_`, and backslashes literally, rather than as SQL wildcard characters. “Added today” counts UTC dates; individual dates/times use the device's time zone.
 
+## Authentication
+
+### Accounts and permissions
+
+There are **no default credentials** and no public registration endpoint. From an activated Python environment, run `python -m server.manage operator`, enter and confirm your own password, and sign in with username `operator`. Usernames are case-insensitive, 1–50 characters, and accept letters, numbers, dots, dashes, and underscores. Passwords are 12–256 characters and are entered through a hidden prompt. Use a different username in the command to add another operator. Every operator has the same permission to view, create, edit, and delete assets.
+
+To reset a forgotten password, run the same account command again. It replaces the password hash and invalidates that operator’s sessions. Passwords cannot be recovered from the database. Account commands must use the same `DATA_DIR` as FastAPI; an account created in another directory will not be available to that server.
+
+### Session workflow
+
+1. The login form sends JSON `username` and `password` to `POST /api/auth/login`, with `X-Warehouse-Request: true`.
+2. FastAPI verifies the password and sets the `warehouse_session` cookie. The response contains `username` and `csrfToken`.
+3. React holds the CSRF token in memory and sends it as `X-CSRF-Token` with write requests. Session tokens and passwords are not stored in localStorage.
+4. On page load, `GET /api/auth/me` restores the username and CSRF token from a valid cookie.
+5. **Sign out** sends `POST /api/auth/logout`; the server revokes the session and clears the cookie. Missing or expired sessions return the operator to login when they make an API request.
+
+Passwords are salted and hashed with scrypt. Sessions are stored in SQLite; only a SHA-256 hash of the opaque session cookie is stored. The cookie is HttpOnly, SameSite=Strict, and expires after 12 hours. Reloading restores a valid session. Logout revokes the session on the server; resetting a password revokes all sessions for that operator. The frontend returns to login when an asset request reports an expired session.
+
+Asset API routes and `/uploads/` require a session. Write requests also require the session’s `X-CSRF-Token`. Login requires `X-Warehouse-Request: true`; cross-origin CORS is disabled. Five failed login attempts per client IP within 15 minutes temporarily block further attempts. `/api/health`, the frontend login page, and API documentation remain public.
+
+### Configuration and storage
+
+SQLite stores accounts in `users`, session hashes/CSRF tokens/expiry in `sessions`, and recent login attempts in `login_attempts`. Existing asset databases gain these tables automatically; inventory is retained.
+
+For deployment, serve the app over HTTPS through a reverse proxy and set `AUTH_COOKIE_SECURE=true` so browsers only send the session cookie over HTTPS. Local HTTP development and LAN testing use the default `false`. Set `DATA_DIR` consistently when managing accounts. Backups contain password hashes and sessions as well as inventory, so protect them accordingly.
+
 ## REST API
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
+| POST | `/api/auth/login` | Sign in using JSON `username` and `password`; returns a cookie and CSRF token |
+| GET | `/api/auth/me` | Restore the current operator session and CSRF token |
+| POST | `/api/auth/logout` | Revoke the current session (requires CSRF token) |
 | GET | `/api/health` | Verify the API and database are reachable |
 | GET | `/api/assets` | List/search/filter records and get summary statistics |
 | POST | `/api/assets` | Create a record with a required photograph |
@@ -155,10 +195,30 @@ Asset IDs are 1–80 characters and start with a letter or number. Letters, numb
 | GET | `/uploads/{filename}` | Retrieve a saved photograph |
 | GET | `/docs` | Interactive OpenAPI documentation |
 
+### Authenticate an API client
+
+Sign in before running the asset examples below. This Bash example reads the password without echoing it and uses a temporary cookie file. Python constructs the JSON so special characters in passwords are handled correctly.
+
+```bash
+read -r -p 'Username: ' WAREHOUSE_USERNAME
+read -r -s -p 'Password: ' WAREHOUSE_PASSWORD
+printf '\n'
+export WAREHOUSE_USERNAME WAREHOUSE_PASSWORD
+COOKIE_FILE=$(mktemp)
+CSRF_TOKEN=$(python -c 'import json, os; print(json.dumps({"username": os.environ["WAREHOUSE_USERNAME"], "password": os.environ["WAREHOUSE_PASSWORD"]}))' | \
+  curl --fail --silent --show-error -c "$COOKIE_FILE" \
+    -H 'Content-Type: application/json' -H 'X-Warehouse-Request: true' \
+    --data-binary @- http://localhost:3001/api/auth/login | \
+  python -c 'import json, sys; print(json.load(sys.stdin)["csrfToken"])')
+unset WAREHOUSE_PASSWORD
+```
+
+Include `-b "$COOKIE_FILE"` on reads and writes, and `-H "X-CSRF-Token: $CSRF_TOKEN"` on writes. After finishing, log out with `curl -b "$COOKIE_FILE" -H "X-CSRF-Token: $CSRF_TOKEN" -X POST http://localhost:3001/api/auth/logout`, then remove the cookie file with `rm "$COOKIE_FILE"`.
+
 ### Create a record
 
 ```bash
-curl -X POST http://localhost:3001/api/assets \
+curl -b "$COOKIE_FILE" -H "X-CSRF-Token: $CSRF_TOKEN" -X POST http://localhost:3001/api/assets \
   -F 'assetId=WH-0042' \
   -F 'category=Equipment' \
   -F 'photo=@/path/to/photo.jpg' \
@@ -178,14 +238,14 @@ Successful response: **201 Created**, with a `Location` header:
 }
 ```
 
-Errors use FastAPI's `detail` field: **400** for invalid images/field content, **409** for duplicate IDs, **422** for missing or incorrectly typed fields, and **404** for missing records. The frontend displays readable messages.
+Errors use the structured `error` envelope described below: **401** for missing/expired sessions, **403** for invalid request tokens, **429** for rate-limited login attempts, **400** for invalid images/field content, **409** for duplicate IDs, **422** for missing or incorrectly typed fields, and **404** for missing records. The frontend displays readable messages.
 
 ### Edit a record
 
 Open an asset in the dashboard and select **Edit**. Update the Asset ID or category; the current photograph is retained unless you upload a replacement. Select **Save changes** to save, or **Cancel** to leave the record unchanged.
 
 ```bash
-curl -X PUT http://localhost:3001/api/assets/1 \
+curl -b "$COOKIE_FILE" -H "X-CSRF-Token: $CSRF_TOKEN" -X PUT http://localhost:3001/api/assets/1 \
   -F 'assetId=WH-0042' \
   -F 'category=Electronics'
 ```
@@ -197,7 +257,7 @@ Add `-F 'photo=@/path/to/replacement.jpg'` to replace the photograph. The API re
 Open an asset and select **Delete**. The confirmation identifies the Asset ID and explains that the record and photograph will be permanently removed. **Cancel**, Escape, or closing the dialog leaves the asset unchanged. Only **Delete asset** submits the deletion.
 
 ```bash
-curl -X DELETE http://localhost:3001/api/assets/1
+curl -b "$COOKIE_FILE" -H "X-CSRF-Token: $CSRF_TOKEN" -X DELETE http://localhost:3001/api/assets/1
 ```
 
 Successful deletion returns **204 No Content**. A missing record returns **404 Not Found**. API clients must obtain any needed confirmation before issuing a DELETE request; the interactive confirmation is provided by the dashboard.
@@ -209,6 +269,60 @@ GET /api/assets?q=WH-&category=Equipment&page=1&limit=12&sort=newest
 ```
 
 `q` is a case-insensitive partial Asset ID search. `category` is an exact category match. `limit` is 1–100, `page` starts at 1, and `sort` is `newest` or `oldest`. The response includes `items`, matching `total`, `page`, `limit`, `totalPages`, global `stats`, and category counts. No matches returns an empty list.
+
+## Structured error handling
+
+Every application-generated HTTP error uses the same JSON format, including authentication failures, multipart/JSON validation, missing routes and photographs, and unexpected server failures. Successful response bodies and HTTP statuses are unchanged.
+
+```json
+{
+  "error": {
+    "code": "ASSET_ID_EXISTS",
+    "message": "An asset with this ID already exists.",
+    "fields": {
+      "assetId": "Choose a unique Asset ID."
+    },
+    "requestId": "3d0e99a4e4754bbf975b529d280226d4b"
+  }
+}
+```
+
+`code` is a stable machine-readable identifier. `message` is safe to display. `fields` maps request field names to correction messages and is empty for errors unrelated to inputs. `requestId` is generated by the server for that request; it also appears in the `X-Request-ID` response header. Successful requests include this header too. Error responses use `Cache-Control: no-store`.
+
+| HTTP status | Error codes | Meaning |
+| --- | --- | --- |
+| 400 | `INVALID_ASSET_ID`, `INVALID_CATEGORY`, `INVALID_PHOTO`, `PHOTO_TOO_LARGE` | Fix the identified input or photograph |
+| 401 | `AUTH_REQUIRED`, `SESSION_EXPIRED`, `CREDENTIALS_CHANGED` | Sign in again |
+| 401 | `INVALID_CREDENTIALS` | Login username/password did not match; login form remains open |
+| 403 | `INVALID_CSRF_TOKEN`, `INVALID_LOGIN_REQUEST` | Refresh the session or send the required request header |
+| 404 | `ASSET_NOT_FOUND`, `ENDPOINT_NOT_FOUND`, `NOT_FOUND` | Record, endpoint, or photograph is missing |
+| 405 | `METHOD_NOT_ALLOWED` | The route does not support that HTTP method |
+| 409 | `ASSET_ID_EXISTS` | Another record uses this Asset ID |
+| 422 | `VALIDATION_ERROR`, `INVALID_JSON` | Required fields/types/limits or JSON syntax are invalid |
+| 429 | `LOGIN_RATE_LIMITED` | Wait before retrying login; `Retry-After` gives seconds |
+| 500 | `ASSET_SAVE_FAILED`, `ASSET_UPDATE_FAILED`, `INTERNAL_ERROR` | Saving failed or an unexpected server error occurred |
+
+FastAPI exception handlers in `server/errors.py` normalize domain errors, HTTP errors, and request validation errors. Authentication checks in middleware use the same formatter. Domain errors use `AppError(status, code, message, fields=...)`; new endpoints should use this class for expected failures. Unexpected exceptions return `INTERNAL_ERROR` with a generic message. Validation errors never echo submitted values or Pydantic exception context. The OpenAPI documentation describes the error envelope.
+
+### Frontend behavior
+
+The shared `api()` helper throws `ApiError`, which carries `status`, `code`, `message`, `fields`, `requestId`, and `retryAfter`. Network failures become `NETWORK_ERROR`; responses that cannot be parsed as JSON become `INVALID_RESPONSE`. These are client errors and may have no server request reference. Cancelled requests retain `AbortError` and are ignored by fetch effects.
+
+Forms keep entered values after a failed save. Asset ID, category, photograph, and login field errors appear beside their inputs, with `aria-invalid` and `aria-describedby` for accessible feedback. The asset form focuses the first invalid control; changing a field clears its field error. A shared error notice shows the main message and request reference. Operators can correct inputs and resubmit. Delete failures keep the confirmation open so deletion can be retried explicitly; no write is retried automatically.
+
+Dashboard and detail reads offer **Try again** after failures. Missing/expired session errors return to login and hide the dashboard; invalid login credentials stay on the login form. A failed logout leaves the operator informed so they can retry. A React error boundary catches component rendering failures and shows a **Reload page** fallback. Rendering diagnostics go to the browser console and have no API request ID; asynchronous API failures are handled separately by the helper and components.
+
+### Diagnosing a failure
+
+Ask the operator for the displayed **Request reference**, then search the FastAPI process logs for `request_id=<that reference>`. Expected errors log the request ID, method, path, status, and code. Server failures additionally log the exception traceback. The logger does not attach request bodies, cookies, passwords, or query strings as log fields. HTTP responses never expose unexpected exception messages or tracebacks.
+
+Uvicorn writes these diagnostics to its process output. For local troubleshooting, you can capture them with:
+
+```bash
+python -m uvicorn server.app:app --host 0.0.0.0 --port 3001 > warehouse.log 2>&1
+```
+
+Protect server logs as operational data. A request rejected by a reverse proxy before reaching FastAPI may have a different response format; React handles non-JSON responses with `INVALID_RESPONSE`.
 
 ## Future automated data collection
 
@@ -223,6 +337,8 @@ python scripts/submit_asset.py \
   --category Equipment \
   --photo /path/to/captured.jpg
 ```
+
+The Python scripts prompt for credentials and handle the session cookie and CSRF token. Unattended clients can read credentials from `WAREHOUSE_USERNAME` and `WAREHOUSE_PASSWORD` environment variables; provision a separate account and protect those values.
 
 Treat a duplicate response as a conflict to inspect; this prototype records each Asset ID once. A larger automated system could add authenticated device identities, an external event ID for retry deduplication, a separate capture timestamp, and a job queue without replacing the dashboard. PostgreSQL and shared image storage would be the next steps if deployment grows beyond a single warehouse server.
 
@@ -255,29 +371,34 @@ For a simple consistent backup, **stop the server, copy the entire data director
 source .venv/bin/activate
 python -m pip install -r requirements-dev.txt
 python -m pytest -q
+npm run test:client
 npm run build
 npm run format:check
 ```
 
-The 36 API tests cover creation, automatic timestamps, photograph retrieval and resizing, unsupported/corrupt/oversized images, validation, duplicate and concurrent IDs, search literal handling, category filters, pagination, sorting, automated sources, persistence across app restart, API documentation, missing records, editing without changing creation timestamps, photograph replacement and cleanup, deletion, and concurrent edit/delete requests.
+The 54 API tests cover creation, automatic timestamps, photograph retrieval and resizing, unsupported/corrupt/oversized images, validation, duplicate and concurrent IDs, search literal handling, category filters, pagination, sorting, automated sources, persistence across app restart, API documentation, missing records, login failures and throttling, session expiration/rotation/revocation, password resets, CSRF rejection, protected photographs, editing without changing creation timestamps, photograph replacement and cleanup, deletion, concurrent edit/delete requests, structured error contracts, safe validation messages, request IDs, correlated tracebacks, and OpenAPI error schemas. Client checks cover network/JSON failures, error metadata, CSRF headers, expired-session events, aborted requests, and empty success responses. Browser checks exercise field feedback, retained form data, retries, authentication, rendering fallback recovery, and mobile layout.
 
 ## Project layout
 
 ```text
 client/src/
   main.jsx                 Dashboard, search, filters, grid/list views
-  components/              Register form, details, accessible modal
-  lib.js                   API errors and timestamp formatting
+  components/              Asset/login forms, details, dialogs, error notices/boundary
+  lib.js                   ApiError, session/CSRF handling, timestamp formatting
   styles.css               Responsive dashboard styling
 server/
   app.py                   FastAPI routes, image validation, static serving
   database.py              SQLite schema, connections, serialization
+  auth.py                  Password hashing, sessions, login/logout
+  manage.py                Operator account creation and password reset
+  errors.py                Error contract, exception handlers, request logs
 scripts/
   seed.py                  Optional demonstration records via the API
   submit_asset.py          Example automated Python client
   generate_demo_images.py  Reproducible offline demo illustrations
   browser-check.mjs        Browser workflow checks
-tests/test_api.py         API and persistence tests
+  client-errors-check.mjs  API helper verification
+tests/                    API, persistence, and authentication tests
 docs/demo/                Bundled demo illustrations
 screenshots/              Dashboard, form, detail, and mobile images
 ```
