@@ -1,6 +1,6 @@
 /** Run the real React → FastAPI → SQLite flow in an isolated temporary store. */
 import { chromium, expect } from "@playwright/test";
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -20,6 +20,29 @@ const localPython = path.join(
 const python =
   process.env.ZEELINKS_PYTHON ||
   (existsSync(localPython) ? localPython : "python");
+// An isolated test-only account; real accounts are created with server.manage.
+const username = "browser-operator";
+const password = "browser-test-password";
+execFileSync(
+  python,
+  [
+    "-c",
+    "from pathlib import Path; from server.database import initialize; from server.auth import save_user; import os; p=Path(os.environ['DATA_DIR']); initialize(p); save_user(p, 'browser-operator', 'browser-test-password')",
+  ],
+  { cwd: root, env: { ...process.env, DATA_DIR: dataDir } },
+);
+let apiCookie;
+let csrfToken;
+async function authenticatedFetch(url, options = {}) {
+  return fetch(url, {
+    ...options,
+    headers: {
+      ...options.headers,
+      Cookie: apiCookie,
+      "X-CSRF-Token": csrfToken,
+    },
+  });
+}
 let browser;
 let logs = "";
 let spawnError;
@@ -71,6 +94,17 @@ async function waitForServer() {
 
 try {
   await waitForServer();
+  const login = await fetch(`${baseURL}/api/auth/login`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Warehouse-Request": "true",
+    },
+    body: JSON.stringify({ username, password }),
+  });
+  if (!login.ok) throw new Error("API login failed");
+  apiCookie = login.headers.get("set-cookie").split(";")[0];
+  csrfToken = (await login.json()).csrfToken;
   for (const [id, category, image] of [
     ["DEMO-WH-001", "Equipment", "crate"],
     ["DEMO-WH-002", "Electronics", "laptop"],
@@ -89,7 +123,7 @@ try {
       }),
       `${image}.jpg`,
     );
-    const response = await fetch(`${baseURL}/api/assets`, {
+    const response = await authenticatedFetch(`${baseURL}/api/assets`, {
       method: "POST",
       body: form,
     });
@@ -97,7 +131,9 @@ try {
       throw new Error(`Demo seed failed: ${await response.text()}`);
   }
 
-  browser = await chromium.launch();
+  browser = await chromium.launch({
+    channel: process.env.ZEELINKS_BROWSER_CHANNEL || undefined,
+  });
   const page = await browser.newPage({
     viewport: { width: 1440, height: 1060 },
     deviceScaleFactor: 1,
@@ -105,6 +141,19 @@ try {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(baseURL);
+  await expect(
+    page.getByRole("heading", { name: "Sign in", exact: true }),
+  ).toBeVisible();
+  await page.getByLabel("Username", { exact: true }).fill(username);
+  await page.getByLabel("Password", { exact: true }).fill("wrong-password");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Incorrect username or password",
+  );
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.locator(".asset-card")).toHaveCount(6);
+  await page.reload();
   await expect(page.locator(".brand-subtitle")).toHaveText("Warehouse");
   await expect(page.locator(".asset-card")).toHaveCount(6);
   await page.evaluate(() => document.fonts.ready);
@@ -181,10 +230,26 @@ try {
   await expect(dialog.getByRole("alert")).toContainText(
     "An asset with this ID already exists.",
   );
+  await expect(dialog.getByLabel(/Asset ID/)).toHaveValue("demo-ui-007");
+  await expect(dialog.getByLabel(/Asset ID/)).toHaveAttribute(
+    "aria-invalid",
+    "true",
+  );
+  await expect(dialog.locator("#asset-id-error")).toHaveText(
+    "Choose a unique Asset ID.",
+  );
+  await expect(dialog.getByRole("alert")).toContainText("Request reference:");
+  await dialog.getByLabel(/Asset ID/).fill("NEW-ID");
+  await expect(dialog.getByLabel(/Asset ID/)).toHaveAttribute(
+    "aria-invalid",
+    "false",
+  );
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
 
   // Edit details without requiring a new image, then replace the photograph.
-  const originalResponse = await fetch(`${baseURL}/api/assets?q=DEMO-UI-007`);
+  const originalResponse = await authenticatedFetch(
+    `${baseURL}/api/assets?q=DEMO-UI-007`,
+  );
   const original = (await originalResponse.json()).items[0];
   await page
     .getByRole("button", { name: "View DEMO-UI-007", exact: true })
@@ -209,7 +274,7 @@ try {
       .getByRole("heading", { name: "DEMO-EDITED-007", exact: true }),
   ).toBeVisible();
   const detailUrl = `${baseURL}/api/assets/${original.id}`;
-  let updated = await (await fetch(detailUrl)).json();
+  let updated = await (await authenticatedFetch(detailUrl)).json();
   expect(updated.createdAt).toBe(original.createdAt);
   expect(updated.photoUrl).toBe(original.photoUrl);
   expect(updated.category).toBe("Tools");
@@ -230,10 +295,12 @@ try {
       .getByRole("dialog")
       .getByRole("heading", { name: "DEMO-EDITED-007", exact: true }),
   ).toBeVisible();
-  updated = await (await fetch(detailUrl)).json();
+  updated = await (await authenticatedFetch(detailUrl)).json();
   expect(updated.photoUrl).not.toBe(original.photoUrl);
   expect(updated.createdAt).toBe(original.createdAt);
-  expect((await fetch(`${baseURL}${original.photoUrl}`)).status).toBe(404);
+  expect(
+    (await authenticatedFetch(`${baseURL}${original.photoUrl}`)).status,
+  ).toBe(404);
 
   // Opening, cancelling, or dismissing confirmation must not send DELETE.
   let deleteRequests = 0;
@@ -262,7 +329,7 @@ try {
       .getByRole("heading", { name: "DEMO-EDITED-007", exact: true }),
   ).toBeVisible();
   expect(deleteRequests).toBe(0);
-  expect((await fetch(detailUrl)).status).toBe(200);
+  expect((await authenticatedFetch(detailUrl)).status).toBe(200);
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "Delete", exact: true })
@@ -285,7 +352,12 @@ try {
         status: 500,
         contentType: "application/json",
         body: JSON.stringify({
-          detail: "Could not delete the asset. Please try again.",
+          error: {
+            code: "ASSET_DELETE_FAILED",
+            message: "Could not delete the asset. Please try again.",
+            fields: {},
+            requestId: "browser-delete-reference",
+          },
         }),
       });
     return route.continue();
@@ -301,7 +373,10 @@ try {
   await expect(page.getByRole("dialog").getByRole("alert")).toContainText(
     "Could not delete the asset.",
   );
-  expect((await fetch(detailUrl)).status).toBe(200);
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText(
+    "browser-delete-reference",
+  );
+  expect((await authenticatedFetch(detailUrl)).status).toBe(200);
   await page.unroute(detailUrl);
   await page
     .getByRole("dialog")
@@ -312,8 +387,10 @@ try {
     "DEMO-EDITED-007 has been deleted.",
   );
   expect(deleteRequests).toBe(2);
-  expect((await fetch(detailUrl)).status).toBe(404);
-  expect((await fetch(`${baseURL}${updated.photoUrl}`)).status).toBe(404);
+  expect((await authenticatedFetch(detailUrl)).status).toBe(404);
+  expect(
+    (await authenticatedFetch(`${baseURL}${updated.photoUrl}`)).status,
+  ).toBe(404);
   await expect(page.locator(".asset-card")).toHaveCount(6);
 
   await page.getByRole("button", { name: "List view" }).click();
@@ -326,6 +403,20 @@ try {
   await page
     .getByRole("combobox", { name: "Filter by category" })
     .selectOption("");
+  await expect(page.locator(".asset-card")).toHaveCount(6);
+
+  const listPattern = "**/api/assets?*";
+  await page.route(listPattern, (route) => route.abort("failed"));
+  await search.fill("network-check");
+  await expect(page.getByRole("alert")).toContainText(
+    "Check your network connection",
+  );
+  await page.unroute(listPattern);
+  await page.getByRole("button", { name: "Try again", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "No matching assets" }),
+  ).toBeVisible();
+  await search.fill("");
   await expect(page.locator(".asset-card")).toHaveCount(6);
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -343,6 +434,30 @@ try {
   await page.getByRole("button", { name: "Add asset", exact: true }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
+  await page.route("**/api/assets?*", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.items[0].createdAt = "invalid-date";
+    await route.fulfill({ response, json: body });
+  });
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "We couldn’t display the warehouse" }),
+  ).toBeVisible();
+  await page.unroute("**/api/assets?*");
+  await page.getByRole("button", { name: "Reload page", exact: true }).click();
+  await expect(page.locator(".asset-card")).toHaveCount(6);
+
+  await page
+    .getByRole("button", { name: `Sign out ${username}`, exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Sign in", exact: true }),
+  ).toBeVisible();
+  await expect(page.locator(".asset-card")).toHaveCount(0);
+  expect(
+    await page.evaluate(async () => (await fetch("/api/assets")).status),
+  ).toBe(401);
   if (errors.length) throw new Error(`Browser errors: ${errors.join("; ")}`);
   console.log(`Browser workflow passed. Four screenshots saved to ${output}`);
 } finally {

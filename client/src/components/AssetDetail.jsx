@@ -1,3 +1,4 @@
+import ErrorNotice from "./ErrorNotice.jsx";
 import React, { useEffect, useState } from "react";
 import {
   ArrowUpRight,
@@ -20,7 +21,7 @@ export default function AssetDetail({ id, onClose, onEdit, onDelete }) {
     api(`/api/assets/${id}`, { signal: controller.signal })
       .then(setAsset)
       .catch((e) => {
-        if (e.name !== "AbortError") setError(e.message);
+        if (e.name !== "AbortError") setError(e);
       });
     return () => controller.abort();
   }, [id, retry]);
@@ -33,9 +34,7 @@ export default function AssetDetail({ id, onClose, onEdit, onDelete }) {
     >
       {error ? (
         <div className="detail-content">
-          <div className="error-message" role="alert">
-            {error}
-          </div>
+          <ErrorNotice error={error} />
           <button
             className="secondary-button"
             onClick={() => setRetry((v) => v + 1)}

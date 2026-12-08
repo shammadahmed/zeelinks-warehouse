@@ -1,3 +1,4 @@
+import ErrorNotice from "./ErrorNotice.jsx";
 import React, { useRef, useState } from "react";
 import { Loader2, Trash2 } from "lucide-react";
 import Modal from "./Modal.jsx";
@@ -15,7 +16,7 @@ export default function DeleteAsset({ asset, onCancel, onDeleted }) {
       await api(`/api/assets/${asset.id}`, { method: "DELETE" });
       onDeleted(asset);
     } catch (err) {
-      setError(err.message);
+      setError(err);
       setBusy(false);
     }
   };
@@ -37,11 +38,7 @@ export default function DeleteAsset({ asset, onCancel, onDeleted }) {
           cannot be undone.
         </p>
       </div>
-      {error && (
-        <div className="error-message" role="alert">
-          {error}
-        </div>
-      )}
+      <ErrorNotice error={error} />
       <footer className="modal-footer">
         <button
           ref={cancel}

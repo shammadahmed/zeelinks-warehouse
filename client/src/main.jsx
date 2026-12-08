@@ -11,6 +11,7 @@ import {
   Clock3,
   LayoutGrid,
   List,
+  LogOut,
   Plus,
   Search,
   ShieldCheck,
@@ -18,13 +19,16 @@ import {
 } from "lucide-react";
 import "./styles.css";
 
-import { api, formatDate, formatTime } from "./lib.js";
+import { api, formatDate, formatTime, setSession } from "./lib.js";
+import ErrorBoundary from "./components/ErrorBoundary.jsx";
+import ErrorNotice from "./components/ErrorNotice.jsx";
+import Login from "./components/Login.jsx";
 import AssetForm from "./components/AssetForm.jsx";
 import DeleteAsset from "./components/DeleteAsset.jsx";
 import AssetDetail from "./components/AssetDetail.jsx";
 import "@fontsource-variable/dm-sans";
 
-function App() {
+function Dashboard({ user, onLogout, loggingOut }) {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
@@ -63,7 +67,7 @@ function App() {
       })
       .catch((err) => {
         if (err.name !== "AbortError") {
-          setError(err.message);
+          setError(err);
           setLoading(false);
         }
       });
@@ -119,12 +123,22 @@ function App() {
               <span className="brand-subtitle">Warehouse</span>
             </span>
           </a>
-          <button
-            className="primary-button add-button"
-            onClick={() => setModal("add")}
-          >
-            <Plus size={18} /> Add asset
-          </button>
+          <div className="header-actions">
+            <button
+              className="primary-button add-button"
+              onClick={() => setModal("add")}
+            >
+              <Plus size={18} /> Add asset
+            </button>
+            <button
+              className="secondary-button logout-button"
+              onClick={onLogout}
+              disabled={loggingOut}
+              aria-label={`Sign out ${user.username}`}
+            >
+              <LogOut size={17} /> {loggingOut ? "Signing out…" : "Sign out"}
+            </button>
+          </div>
         </div>
       </header>
       <div className="main-shell">
@@ -248,11 +262,7 @@ function App() {
                     <ShieldCheck size={28} />
                   </span>
                   <h3>We couldn’t reach the register</h3>
-                  <p>
-                    {error === "Failed to fetch"
-                      ? "Check your network connection and make sure the server is running."
-                      : error}
-                  </p>
+                  <ErrorNotice error={error} />
                   <button
                     className="secondary-button"
                     onClick={() => setRefresh((v) => v + 1)}
@@ -475,8 +485,75 @@ function App() {
   );
 }
 
+function App() {
+  const [user, setUser] = useState(null);
+  const [checking, setChecking] = useState(true);
+  const [error, setError] = useState("");
+  const [loggingOut, setLoggingOut] = useState(false);
+  const signedIn = (session) => {
+    setSession(session);
+    setUser(session);
+    setError("");
+  };
+  useEffect(() => {
+    const controller = new AbortController();
+    setChecking(true);
+    api("/api/auth/me", { signal: controller.signal })
+      .then(signedIn)
+      .catch((err) => {
+        if (err.name !== "AbortError") {
+          setUser(null);
+          if (err.status !== 401) setError(err);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setChecking(false);
+      });
+    return () => controller.abort();
+  }, []);
+  useEffect(() => {
+    const expired = (event) => {
+      setSession(null);
+      setUser(null);
+      setError(
+        event.detail || "Your session has expired. Please sign in again.",
+      );
+    };
+    window.addEventListener("session-expired", expired);
+    return () => window.removeEventListener("session-expired", expired);
+  }, []);
+  const logout = async () => {
+    setLoggingOut(true);
+    try {
+      await api("/api/auth/logout", { method: "POST" });
+      setSession(null);
+      setUser(null);
+      setError("");
+    } catch (err) {
+      setError(err);
+    } finally {
+      setLoggingOut(false);
+    }
+  };
+  if (checking)
+    return (
+      <div className="auth-loading" role="status">
+        Checking session…
+      </div>
+    );
+  if (!user) return <Login onSignedIn={signedIn} notice={error} />;
+  return (
+    <>
+      <ErrorNotice error={error} />
+      <Dashboard user={user} onLogout={logout} loggingOut={loggingOut} />
+    </>
+  );
+}
+
 createRoot(document.getElementById("root")).render(
   <React.StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </React.StrictMode>,
 );

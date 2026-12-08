@@ -35,6 +35,22 @@ def initialize(data_dir: Path):
             );
             CREATE INDEX IF NOT EXISTS assets_created_at ON assets(created_at DESC);
             CREATE INDEX IF NOT EXISTS assets_category ON assets(category);
+            CREATE TABLE IF NOT EXISTS users (
+                username TEXT PRIMARY KEY COLLATE NOCASE,
+                password_hash TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS sessions (
+                token_hash TEXT PRIMARY KEY,
+                username TEXT NOT NULL,
+                csrf_token TEXT NOT NULL,
+                expires_at INTEGER NOT NULL,
+                FOREIGN KEY (username) REFERENCES users(username)
+            );
+            CREATE TABLE IF NOT EXISTS login_attempts (
+                client TEXT NOT NULL,
+                attempted_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS login_attempts_client ON login_attempts(client, attempted_at);
         """)
 
 

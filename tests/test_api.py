@@ -7,6 +7,16 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from server.app import create_app
+from server.auth import save_user
+
+PASSWORD = 'test-warehouse-password'
+
+
+def sign_in(client):
+    response = client.post('/api/auth/login', json={'username': 'operator', 'password': PASSWORD}, headers={'X-Warehouse-Request': 'true'})
+    assert response.status_code == 200
+    client.headers['X-CSRF-Token'] = response.json()['csrfToken']
+    return response
 
 
 @pytest.fixture
@@ -17,6 +27,8 @@ def storage(tmp_path):
 @pytest.fixture
 def client(storage, tmp_path):
     with TestClient(create_app(storage, tmp_path / 'no-frontend')) as test_client:
+        save_user(storage, 'operator', PASSWORD)
+        sign_in(test_client)
         yield test_client
 
 
@@ -58,6 +70,15 @@ def test_create_detail_and_photograph(client, storage):
         assert image.format == 'JPEG'
         assert image.size == (200, 120)
     assert len(list((storage / 'uploads').iterdir())) == 1
+
+
+def test_saved_photograph_cannot_be_read_after_logout(client):
+    asset = create(client).json()
+    assert client.post('/api/auth/logout').status_code == 204
+    assert client.get(asset['photoUrl']).status_code == 401
+    assert client.get(f'/api/assets/{asset["id"]}').status_code == 401
+    sign_in(client)
+    assert client.get(asset['photoUrl']).status_code == 200
 
 
 def test_duplicate_ids_are_case_insensitive_and_leave_no_orphans(client, storage):
@@ -135,6 +156,7 @@ def test_automated_source_and_server_controlled_timestamp(client):
 def test_persistence_across_app_restart(client, storage, tmp_path):
     asset = create(client).json()
     with TestClient(create_app(storage, tmp_path / 'no-frontend')) as restarted:
+        sign_in(restarted)
         assert restarted.get(f'/api/assets/{asset["id"]}').json() == asset
         assert restarted.get(asset['photoUrl']).status_code == 200
 

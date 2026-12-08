@@ -1,14 +1,30 @@
 """Example automated client using only Python's standard library."""
 import argparse
 import json
+import getpass
+import os
+from http.cookiejar import CookieJar
 import mimetypes
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import Request, build_opener, HTTPCookieProcessor
 from uuid import uuid4
 
 
-def submit(base_url, asset_id, category, photo_path, source='automated'):
+def authenticate(base_url):
+    username = os.environ.get('WAREHOUSE_USERNAME') or input('Warehouse username: ')
+    password = os.environ.get('WAREHOUSE_PASSWORD') or getpass.getpass('Warehouse password: ')
+    opener = build_opener(HTTPCookieProcessor(CookieJar()))
+    request = Request(f'{base_url.rstrip("/")}/api/auth/login',
+                      data=json.dumps({'username': username, 'password': password}).encode(),
+                      headers={'Content-Type': 'application/json', 'X-Warehouse-Request': 'true'}, method='POST')
+    with opener.open(request, timeout=30) as response:
+        csrf = json.load(response)['csrfToken']
+    return opener, csrf
+
+
+def submit(base_url, asset_id, category, photo_path, source='automated', auth=None):
+    opener, csrf = auth or authenticate(base_url)
     photo = Path(photo_path)
     boundary = f'zeelinks-{uuid4().hex}'
     parts = []
@@ -17,8 +33,8 @@ def submit(base_url, asset_id, category, photo_path, source='automated'):
     content_type = mimetypes.guess_type(photo.name)[0] or 'application/octet-stream'
     parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="photo"; filename="asset-photo"\r\nContent-Type: {content_type}\r\n\r\n'.encode())
     parts.extend([photo.read_bytes(), f'\r\n--{boundary}--\r\n'.encode()])
-    request = Request(f'{base_url.rstrip("/")}/api/assets', data=b''.join(parts), headers={'Content-Type': f'multipart/form-data; boundary={boundary}'}, method='POST')
-    with urlopen(request, timeout=30) as response:
+    request = Request(f'{base_url.rstrip("/")}/api/assets', data=b''.join(parts), headers={'Content-Type': f'multipart/form-data; boundary={boundary}', 'X-CSRF-Token': csrf}, method='POST')
+    with opener.open(request, timeout=30) as response:
         return json.load(response)
 
 

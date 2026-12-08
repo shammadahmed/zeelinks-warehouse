@@ -8,8 +8,9 @@
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
     "screenshots": "npm run build && node scripts/browser-check.mjs",
-    "format:check": "prettier --check client/src client/index.html vite.config.js scripts/browser-check.mjs package.json",
-    "format": "prettier --write client/src client/index.html vite.config.js scripts/browser-check.mjs package.json"
+    "format:check": "prettier --check client/src client/index.html vite.config.js scripts/browser-check.mjs scripts/client-errors-check.mjs package.json",
+    "format": "prettier --write client/src client/index.html vite.config.js scripts/browser-check.mjs scripts/client-errors-check.mjs package.json",
+    "test:client": "node scripts/client-errors-check.mjs"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.0",

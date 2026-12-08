@@ -1,3 +1,4 @@
+import ErrorNotice, { FieldError } from "./ErrorNotice.jsx";
 import React, { useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
@@ -10,7 +11,7 @@ import {
   X,
 } from "lucide-react";
 import Modal from "./Modal.jsx";
-import { api, formatDate, formatTime } from "../lib.js";
+import { api, ApiError, formatDate, formatTime } from "../lib.js";
 
 const DEFAULT_CATEGORIES = [
   "Equipment",
@@ -34,6 +35,10 @@ export default function AssetForm({
   const [photo, setPhoto] = useState(null);
   const [preview, setPreview] = useState("");
   const [error, setError] = useState("");
+  const [fields, setFields] = useState({});
+  const formRef = useRef(null);
+  const clearField = (name) =>
+    setFields((current) => ({ ...current, [name]: undefined }));
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
   const input = useRef(null);
@@ -49,20 +54,42 @@ export default function AssetForm({
   const choose = (file) => {
     if (!file) return;
     if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-      setError("Choose a JPG, PNG, or WebP photograph.");
+      setError(
+        new ApiError("Choose a JPG, PNG, or WebP photograph.", {
+          code: "INVALID_PHOTO",
+        }),
+      );
+      setFields((current) => ({
+        ...current,
+        photo: "Choose a JPG, PNG, or WebP photograph.",
+      }));
       return;
     }
     if (file.size > 8 * 1024 * 1024) {
-      setError("Photograph must be 8 MB or smaller.");
+      setError(
+        new ApiError("Photograph must be 8 MB or smaller.", {
+          code: "PHOTO_TOO_LARGE",
+        }),
+      );
+      setFields((current) => ({
+        ...current,
+        photo: "Photograph must be 8 MB or smaller.",
+      }));
       return;
     }
     setError("");
+    clearField("photo");
     setPhoto(file);
   };
   const submit = async (event) => {
     event.preventDefault();
     if (!photo && !editing) {
-      setError("Add a photograph before saving this asset.");
+      setError(
+        new ApiError("Add a photograph before saving this asset.", {
+          code: "PHOTO_REQUIRED",
+        }),
+      );
+      setFields({ photo: "Add a photograph before saving." });
       return;
     }
     const form = new FormData();
@@ -74,6 +101,7 @@ export default function AssetForm({
     if (photo) form.append("photo", photo);
     setBusy(true);
     setError("");
+    setFields({});
     try {
       const saved = await api(
         editing ? `/api/assets/${asset.id}` : "/api/assets",
@@ -84,8 +112,12 @@ export default function AssetForm({
       );
       onSaved(saved);
     } catch (err) {
-      setError(err.message);
+      setError(err);
+      setFields(err.fields || {});
       setBusy(false);
+      requestAnimationFrame(() =>
+        formRef.current?.querySelector('[aria-invalid="true"]')?.focus(),
+      );
     }
   };
   return (
@@ -99,12 +131,15 @@ export default function AssetForm({
       onClose={onClose}
       busy={busy}
     >
-      <form onSubmit={submit} className="asset-form">
+      <form ref={formRef} onSubmit={submit} className="asset-form">
         <fieldset disabled={busy}>
           <div className="form-row">
             <label>
               Asset ID <span>*</span>
               <input
+                id="asset-id"
+                aria-invalid={Boolean(fields.assetId)}
+                aria-describedby={fields.assetId ? "asset-id-error" : undefined}
                 autoComplete="off"
                 required
                 maxLength={80}
@@ -112,16 +147,31 @@ export default function AssetForm({
                 title="Start with a letter or number. Letters, numbers, spaces, dots, underscores, slashes, and dashes are allowed."
                 placeholder="e.g. WH-0042"
                 value={assetId}
-                onChange={(e) => setAssetId(e.target.value)}
+                onChange={(e) => {
+                  setAssetId(e.target.value);
+                  clearField("assetId");
+                }}
               />
+              <FieldError id="asset-id-error" message={fields.assetId} />
               <small>The unique identification number on your asset.</small>
             </label>
             <label>
               Category <span>*</span>
               <select
+                aria-invalid={
+                  category !== "__custom" && Boolean(fields.category)
+                }
+                aria-describedby={
+                  category !== "__custom" && fields.category
+                    ? "category-error"
+                    : undefined
+                }
                 required
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
+                onChange={(e) => {
+                  setCategory(e.target.value);
+                  clearField("category");
+                }}
               >
                 <option value="" disabled>
                   Select a category
@@ -139,6 +189,9 @@ export default function AssetForm({
                   ))}
                 <option value="__custom">Add a new category…</option>
               </select>
+              {category !== "__custom" && (
+                <FieldError id="category-error" message={fields.category} />
+              )}
             </label>
           </div>
           {category === "__custom" && (
@@ -147,10 +200,18 @@ export default function AssetForm({
               <input
                 required
                 maxLength={60}
+                aria-invalid={Boolean(fields.category)}
+                aria-describedby={
+                  fields.category ? "category-error" : undefined
+                }
                 placeholder="e.g. Safety equipment"
                 value={customCategory}
-                onChange={(e) => setCustomCategory(e.target.value)}
+                onChange={(e) => {
+                  setCustomCategory(e.target.value);
+                  clearField("category");
+                }}
               />
+              <FieldError id="category-error" message={fields.category} />
             </label>
           )}
           <label className="photo-label">
@@ -169,6 +230,8 @@ export default function AssetForm({
           />
           <button
             type="button"
+            aria-invalid={Boolean(fields.photo)}
+            aria-describedby={fields.photo ? "photo-error" : undefined}
             className={`upload-zone ${dragging ? "dragging" : ""} ${photo ? "has-photo" : ""}`}
             onClick={() => input.current.click()}
             onDragOver={(e) => {
@@ -207,6 +270,7 @@ export default function AssetForm({
               </>
             )}
           </button>
+          <FieldError id="photo-error" message={fields.photo} />
           {photo && (
             <div className="file-info">
               <CheckCircle2 size={16} />
@@ -243,11 +307,7 @@ export default function AssetForm({
             </div>
           </div>
         </fieldset>
-        {error && (
-          <div className="error-message" role="alert">
-            {error}
-          </div>
-        )}
+        <ErrorNotice error={error} />
         <footer className="modal-footer">
           <button
             type="button"

@@ -40,6 +40,9 @@ jobs:
       - name: Check source formatting
         run: npm run format:check
 
+      - name: Test client API errors
+        run: npm run test:client
+
       - name: Test API and persistence
         run: python -m pytest -q
 

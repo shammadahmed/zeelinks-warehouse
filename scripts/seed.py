@@ -3,7 +3,7 @@ import argparse
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 
-from submit_asset import submit
+from submit_asset import authenticate, submit
 
 ROOT = Path(__file__).resolve().parent.parent
 DEMO_ASSETS = [
@@ -20,9 +20,13 @@ def main():
     parser = argparse.ArgumentParser(description='Add six sample assets. Existing demo IDs are skipped.')
     parser.add_argument('--url', default='http://127.0.0.1:3001')
     args = parser.parse_args()
+    try:
+        auth = authenticate(args.url)
+    except (HTTPError, URLError, OSError) as error:
+        parser.exit(1, f'Could not sign in: {error}\n')
     for asset_id, category, illustration in DEMO_ASSETS:
         try:
-            asset = submit(args.url, asset_id, category, ROOT / 'docs' / 'demo' / f'{illustration}.jpg', 'manual')
+            asset = submit(args.url, asset_id, category, ROOT / 'docs' / 'demo' / f'{illustration}.jpg', 'manual', auth=auth)
             print(f'Created {asset["assetId"]}')
         except HTTPError as error:
             if error.code == 409:
