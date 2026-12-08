@@ -140,3 +140,32 @@ def test_password_reset_during_login_cannot_issue_old_session(setup, monkeypatch
     assert login(client).status_code == 401
     with connection(storage) as db:
         assert db.execute('SELECT COUNT(*) FROM sessions').fetchone()[0] == 0
+
+
+def test_hosted_bootstrap_creates_account_and_preserves_it_on_restart(tmp_path, monkeypatch):
+    storage = tmp_path / 'data'
+    monkeypatch.setenv('AUTH_BOOTSTRAP_USERNAME', 'operator')
+    monkeypatch.setenv('AUTH_BOOTSTRAP_PASSWORD', PASSWORD)
+    with TestClient(create_app(storage, tmp_path / 'dist')) as client:
+        assert login(client).status_code == 200
+        session = client.cookies.get(COOKIE)
+    monkeypatch.setenv('AUTH_BOOTSTRAP_PASSWORD', 'different-bootstrap-password')
+    with TestClient(create_app(storage, tmp_path / 'dist')) as restarted:
+        restarted.cookies.set(COOKIE, session)
+        assert restarted.get('/api/auth/me').status_code == 200
+        assert login(restarted).status_code == 200
+        assert login(restarted, password='different-bootstrap-password').status_code == 401
+    monkeypatch.delenv('AUTH_BOOTSTRAP_USERNAME')
+    monkeypatch.delenv('AUTH_BOOTSTRAP_PASSWORD')
+    with TestClient(create_app(storage, tmp_path / 'dist')) as without_bootstrap:
+        assert login(without_bootstrap).status_code == 200
+
+
+def test_hosted_bootstrap_requires_complete_valid_credentials(tmp_path, monkeypatch):
+    monkeypatch.setenv('AUTH_BOOTSTRAP_USERNAME', 'operator')
+    monkeypatch.delenv('AUTH_BOOTSTRAP_PASSWORD', raising=False)
+    with pytest.raises(ValueError, match='Set both'):
+        create_app(tmp_path / 'data')
+    monkeypatch.setenv('AUTH_BOOTSTRAP_PASSWORD', 'short')
+    with pytest.raises(ValueError, match='Password must be'):
+        create_app(tmp_path / 'data')

@@ -46,6 +46,12 @@ jobs:
       - name: Test API and persistence
         run: python -m pytest -q
 
+      - name: Build deployment image
+        run: docker build -t zeelinks-ci .
+
+      - name: Check container frontend and authentication
+        run: python scripts/container-check.py
+
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
 

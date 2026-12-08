@@ -31,7 +31,7 @@ def verify_password(password: str, encoded: str) -> bool:
     return hmac.compare_digest(actual, expected)
 
 
-def save_user(storage: Path, username: str, password: str):
+def save_user(storage: Path, username: str, password: str, *, create_only: bool = False):
     username = username.strip()
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,49}', username):
         raise ValueError('Username must be 1–50 letters, numbers, dots, dashes, or underscores.')
@@ -40,8 +40,25 @@ def save_user(storage: Path, username: str, password: str):
     encoded = hash_password(password)
     with connection(storage) as db:
         db.execute('BEGIN IMMEDIATE')
-        db.execute('INSERT INTO users VALUES (?, ?) ON CONFLICT(username) DO UPDATE SET password_hash = excluded.password_hash', [username, encoded])
-        db.execute('DELETE FROM sessions WHERE username = ? COLLATE NOCASE', [username])
+        if create_only:
+            db.execute('INSERT INTO users VALUES (?, ?) ON CONFLICT(username) DO NOTHING', [username, encoded])
+        else:
+            db.execute('INSERT INTO users VALUES (?, ?) ON CONFLICT(username) DO UPDATE SET password_hash = excluded.password_hash', [username, encoded])
+            db.execute('DELETE FROM sessions WHERE username = ? COLLATE NOCASE', [username])
+
+
+def bootstrap_user(storage: Path):
+    """Provision a hosted account without replacing passwords on redeployment."""
+    username = os.environ.get('AUTH_BOOTSTRAP_USERNAME')
+    password = os.environ.get('AUTH_BOOTSTRAP_PASSWORD')
+    if username is None and password is None:
+        return
+    if not username or not password:
+        raise ValueError('Set both AUTH_BOOTSTRAP_USERNAME and AUTH_BOOTSTRAP_PASSWORD, or remove both.')
+    with connection(storage) as db:
+        exists = db.execute('SELECT 1 FROM users WHERE username = ? COLLATE NOCASE', [username.strip()]).fetchone()
+    if not exists:
+        save_user(storage, username, password, create_only=True)
 
 
 def token_hash(token: str) -> str:
