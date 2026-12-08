@@ -203,6 +203,35 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     api.dispose();
   });
+  testWidgets('phone header, stats and FAB accommodate enlarged system text', (
+    tester,
+  ) async {
+    await size(tester, width: 360, height: 800);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final api = await authenticated();
+    await tester.pumpWidget(app(api));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('Sign out'), findsNothing);
+    expect(find.byKey(const Key('add-asset-fab')), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const Key('asset-summary'))).height,
+      lessThan(200),
+    );
+    await capture(tester, 'dashboard-large-text');
+    await tester.tap(find.byKey(const Key('add-asset-fab')));
+    await tester.pumpAndSettle();
+    expect(find.byType(AssetFormDialog), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byTooltip('Close dialog'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Account menu'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign out'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    api.dispose();
+  });
   testWidgets('selected category survives removal by another operator', (
     tester,
   ) async {

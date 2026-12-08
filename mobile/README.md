@@ -5,6 +5,7 @@ A native Flutter client for **https://zeelinks-warehouse.up.railway.app**. It re
 ## Features
 
 - Sign in with the same operator account used on the website; there are no separate mobile credentials.
+- Compact branded header with an account menu, an Add asset floating action button, and summary/filter layouts that adapt to phone width and enlarged system text.
 - Restore a valid session after restarting the app, and sign out through the backend.
 - Search by Asset ID with the same 250 ms debounce, category filtering, newest/oldest sorting, and 12-record pagination.
 - Grid/list views, server-generated UTC creation timestamps displayed in the device’s local time, and record details.
@@ -52,6 +53,8 @@ flutter install --release
 ```
 
 This prototype uses the development signing key for its installable APK. Configure a private release signing key before publishing to an app store. Android application ID: `com.zeelinks.warehouse`.
+
+Android updates require the same signing key. CI caches its development key for subsequent builds; local builds use the local Android debug key. Switching between local and CI APKs, or installing over an older CI build made before key caching, requires uninstalling the existing app first and signing in again. Asset records are stored on the backend.
 
 ## Authentication and photographs
 

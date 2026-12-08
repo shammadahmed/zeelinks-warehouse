@@ -99,29 +99,38 @@ ThemeData warehouseTheme() => ThemeData(
 );
 
 class Brand extends StatelessWidget {
-  const Brand({super.key});
+  const Brand({this.compact = false, super.key});
+  final bool compact;
   @override
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
       Image.asset(
         'assets/logo.png',
-        width: 44,
-        height: 44,
+        width: compact ? 36 : 44,
+        height: compact ? 36 : 44,
         fit: BoxFit.contain,
         semanticLabel: 'Zee Links',
       ),
       const SizedBox(width: 9),
-      const Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Zee links',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
-          ),
-          SizedBox(height: 4),
-          Text('Warehouse', style: TextStyle(fontSize: 11, color: muted)),
-        ],
+      Flexible(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Zee links',
+              style: TextStyle(
+                fontSize: compact ? 18 : 20,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 2),
+            const Text(
+              'Warehouse',
+              style: TextStyle(fontSize: 11, color: muted),
+            ),
+          ],
+        ),
       ),
     ],
   );

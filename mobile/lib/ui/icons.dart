@@ -14,6 +14,8 @@ class WarehouseIcons {
   static const imagePlus = IconData(0xf368, fontFamily: 'Lucide');
   static const layoutGrid = IconData(0xf38a, fontFamily: 'Lucide');
   static const list = IconData(0xf39b, fontFamily: 'Lucide');
+  static const logOut = IconData(0xf3b0, fontFamily: 'Lucide');
+  static const moreVertical = IconData(0xf3ee, fontFamily: 'Lucide');
   static const pencil = IconData(0xf43d, fontFamily: 'Lucide');
   static const plus = IconData(0xf45e, fontFamily: 'Lucide');
   static const refreshCw = IconData(0xf480, fontFamily: 'Lucide');

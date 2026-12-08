@@ -156,6 +156,16 @@ class _DashboardState extends State<Dashboard> {
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
     return Scaffold(
+      floatingActionButton: FloatingActionButton(
+        key: const Key('add-asset-fab'),
+        tooltip: 'Add asset',
+        backgroundColor: primary,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        shape: const CircleBorder(),
+        onPressed: loggingOut ? null : add,
+        child: const Icon(WarehouseIcons.plus, size: 26),
+      ),
       body: SafeArea(
         child: RefreshIndicator(
           onRefresh: load,
@@ -173,41 +183,35 @@ class _DashboardState extends State<Dashboard> {
                     ),
                   ),
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 18,
-                    vertical: 14,
+                    horizontal: 16,
+                    vertical: 8,
                   ),
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 1200),
                     child: Row(
                       children: [
-                        const Expanded(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: Brand(),
+                        const Expanded(child: Brand(compact: true)),
+                        PopupMenuButton<String>(
+                          tooltip: 'Account menu',
+                          enabled: !loggingOut,
+                          icon: const Icon(
+                            WarehouseIcons.moreVertical,
+                            color: muted,
                           ),
-                        ),
-                        FilledButton(
-                          onPressed: loggingOut ? null : add,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(WarehouseIcons.plus, size: 16),
-                              const SizedBox(width: 5),
-                              Text(
-                                width < 360 ? 'Add' : 'Add asset',
-                                style: const TextStyle(fontSize: 12),
+                          onSelected: (_) => logout(),
+                          itemBuilder: (_) => [
+                            PopupMenuItem<String>(
+                              value: 'sign-out',
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(WarehouseIcons.logOut, size: 18),
+                                  const SizedBox(width: 12),
+                                  const Text('Sign out'),
+                                ],
                               ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        OutlinedButton(
-                          onPressed: loggingOut ? null : logout,
-                          child: Text(
-                            loggingOut ? '…' : 'Sign out',
-                            style: const TextStyle(fontSize: 12),
-                          ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -216,21 +220,12 @@ class _DashboardState extends State<Dashboard> {
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 1200),
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 24, 16, 18),
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
                     child: Column(
                       children: [
                         ErrorNotice(logoutError),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            stat('Total assets', data?.totalAssets),
-                            const SizedBox(width: 10),
-                            stat('Categories', data?.totalCategories),
-                            const SizedBox(width: 10),
-                            stat('Added today\n(UTC)', data?.addedToday),
-                          ],
-                        ),
-                        const SizedBox(height: 20),
+                        summary(),
+                        const SizedBox(height: 16),
                         Container(
                           width: double.infinity,
                           padding: const EdgeInsets.all(16),
@@ -242,57 +237,76 @@ class _DashboardState extends State<Dashboard> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              Row(
-                                children: [
-                                  const Text(
-                                    'All assets',
-                                    style: TextStyle(
-                                      fontSize: 17,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 9),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 7,
-                                      vertical: 3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xffedf1f5),
-                                      borderRadius: BorderRadius.circular(3),
-                                    ),
-                                    child: Text(
-                                      '${data?.total ?? '—'}',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: muted,
+                              LayoutBuilder(
+                                builder: (context, constraints) => Wrap(
+                                  alignment: WrapAlignment.spaceBetween,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  spacing: 12,
+                                  runSpacing: 8,
+                                  children: [
+                                    ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        maxWidth: constraints.maxWidth,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Flexible(
+                                            child: Text(
+                                              'All assets',
+                                              style: TextStyle(
+                                                fontSize: 17,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 9),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 7,
+                                              vertical: 3,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xffedf1f5),
+                                              borderRadius:
+                                                  BorderRadius.circular(3),
+                                            ),
+                                            child: Text(
+                                              '${data?.total ?? '—'}',
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                color: muted,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
-                                  ),
-                                  const Spacer(),
-                                  Container(
-                                    decoration: BoxDecoration(
-                                      border: Border.all(color: line),
-                                      borderRadius: BorderRadius.circular(4),
+                                    Container(
+                                      decoration: BoxDecoration(
+                                        border: Border.all(color: line),
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          viewButton(
+                                            WarehouseIcons.layoutGrid,
+                                            'Grid view',
+                                            true,
+                                          ),
+                                          viewButton(
+                                            WarehouseIcons.list,
+                                            'List view',
+                                            false,
+                                          ),
+                                        ],
+                                      ),
                                     ),
-                                    child: Row(
-                                      children: [
-                                        viewButton(
-                                          WarehouseIcons.layoutGrid,
-                                          'Grid view',
-                                          true,
-                                        ),
-                                        viewButton(
-                                          WarehouseIcons.list,
-                                          'List view',
-                                          false,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
-                              const SizedBox(height: 20),
+                              const SizedBox(height: 14),
                               TextField(
                                 controller: search,
                                 maxLength: 80,
@@ -337,88 +351,105 @@ class _DashboardState extends State<Dashboard> {
                                 },
                               ),
                               const SizedBox(height: 10),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: DropdownButtonFormField<String>(
-                                      initialValue: category,
-                                      key: ValueKey('filter-$category'),
-                                      isExpanded: true,
-                                      style: const TextStyle(
-                                        fontFamily: 'DM Sans',
-                                        fontSize: 12,
-                                        color: ink,
-                                      ),
-                                      icon: const Icon(
-                                        WarehouseIcons.chevronDown,
-                                        size: 15,
-                                      ),
-                                      items: [
-                                        const DropdownMenuItem(
-                                          value: '',
-                                          child: Text('All categories'),
-                                        ),
-                                        if (category.isNotEmpty &&
-                                            !(data?.categories.any(
-                                                  (item) =>
-                                                      item.category == category,
-                                                ) ??
-                                                false))
-                                          DropdownMenuItem(
-                                            value: category,
-                                            child: Text('$category (0)'),
+                              LayoutBuilder(
+                                builder: (context, constraints) {
+                                  final textScale =
+                                      MediaQuery.textScalerOf(context)
+                                          .scale(12) /
+                                      12;
+                                  final filterWidth =
+                                      constraints.maxWidth < 290 * textScale
+                                      ? constraints.maxWidth
+                                      : (constraints.maxWidth - 10) / 2;
+                                  return Wrap(
+                                    spacing: 10,
+                                    runSpacing: 10,
+                                    children: [
+                                      SizedBox(
+                                        width: filterWidth,
+                                        child: DropdownButtonFormField<String>(
+                                          initialValue: category,
+                                          key: ValueKey('filter-$category'),
+                                          isExpanded: true,
+                                          style: const TextStyle(
+                                            fontFamily: 'DM Sans',
+                                            fontSize: 12,
+                                            color: ink,
                                           ),
-                                        for (final item
-                                            in data?.categories ??
-                                                <CategoryCount>[])
-                                          DropdownMenuItem(
-                                            value: item.category,
-                                            child: Text(
-                                              '${item.category} (${item.count})',
-                                              overflow: TextOverflow.ellipsis,
+                                          icon: const Icon(
+                                            WarehouseIcons.chevronDown,
+                                            size: 15,
+                                          ),
+                                          items: [
+                                            const DropdownMenuItem(
+                                              value: '',
+                                              child: Text('All categories'),
                                             ),
+                                            if (category.isNotEmpty &&
+                                                !(data?.categories.any(
+                                                      (item) =>
+                                                          item.category ==
+                                                          category,
+                                                    ) ??
+                                                    false))
+                                              DropdownMenuItem(
+                                                value: category,
+                                                child: Text('$category (0)'),
+                                              ),
+                                            for (final item
+                                                in data?.categories ??
+                                                    <CategoryCount>[])
+                                              DropdownMenuItem(
+                                                value: item.category,
+                                                child: Text(
+                                                  '${item.category} (${item.count})',
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                              ),
+                                          ],
+                                          onChanged: (value) {
+                                            category = value ?? '';
+                                            page = 1;
+                                            load();
+                                          },
+                                        ),
+                                      ),
+                                      SizedBox(
+                                        width: filterWidth,
+                                        child: DropdownButtonFormField<String>(
+                                          initialValue: sort,
+                                          key: ValueKey('sort-$sort'),
+                                          isExpanded: true,
+                                          style: const TextStyle(
+                                            fontFamily: 'DM Sans',
+                                            fontSize: 12,
+                                            color: ink,
                                           ),
-                                      ],
-                                      onChanged: (value) {
-                                        category = value ?? '';
-                                        page = 1;
-                                        load();
-                                      },
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: DropdownButtonFormField<String>(
-                                      initialValue: sort,
-                                      key: ValueKey('sort-$sort'),
-                                      isExpanded: true,
-                                      style: const TextStyle(
-                                        fontFamily: 'DM Sans',
-                                        fontSize: 12,
-                                        color: ink,
-                                      ),
-                                      icon: const Icon(
-                                        WarehouseIcons.chevronDown,
-                                        size: 15,
-                                      ),
-                                      items: const [
-                                        DropdownMenuItem(
-                                          value: 'newest',
-                                          child: Text('Newest first'),
+                                          icon: const Icon(
+                                            WarehouseIcons.chevronDown,
+                                            size: 15,
+                                          ),
+                                          items: const [
+                                            DropdownMenuItem(
+                                              value: 'newest',
+                                              child: Text('Newest first'),
+                                            ),
+                                            DropdownMenuItem(
+                                              value: 'oldest',
+                                              child: Text('Oldest first'),
+                                            ),
+                                          ],
+                                          onChanged: (value) {
+                                            sort = value ?? 'newest';
+                                            page = 1;
+                                            load();
+                                          },
                                         ),
-                                        DropdownMenuItem(
-                                          value: 'oldest',
-                                          child: Text('Oldest first'),
-                                        ),
-                                      ],
-                                      onChanged: (value) {
-                                        sort = value ?? 'newest';
-                                        page = 1;
-                                        load();
-                                      },
-                                    ),
-                                  ),
-                                ],
+                                      ),
+                                    ],
+                                  );
+                                },
                               ),
                               if (query.isNotEmpty || category.isNotEmpty)
                                 Padding(
@@ -551,31 +582,101 @@ class _DashboardState extends State<Dashboard> {
     );
   }
 
-  Widget stat(String label, int? value) => Expanded(
-    child: Container(
-      height:
-          (MediaQuery.sizeOf(context).width <= 380 ? 118.0 : 98.0) *
-          MediaQuery.textScalerOf(context).scale(14) /
-          14,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border.all(color: line),
-        borderRadius: BorderRadius.circular(4),
+  Widget summary() {
+    final stats = [
+      ('Total assets', data?.totalAssets),
+      ('Categories', data?.totalCategories),
+      ('Today', data?.addedToday),
+    ];
+    const labelStyle = TextStyle(
+      fontFamily: 'DM Sans',
+      fontSize: 11,
+      color: muted,
+    );
+    final scaler = MediaQuery.textScalerOf(context);
+    final labelWidths = stats.map((stat) {
+      final painter = TextPainter(
+        text: TextSpan(text: stat.$1, style: labelStyle),
+        textDirection: Directionality.of(context),
+        textScaler: scaler,
+      )..layout();
+      final width = painter.width;
+      painter.dispose();
+      return width;
+    });
+    final minimumWidth = labelWidths.reduce((a, b) => a > b ? a : b) + 24;
+    Widget value(int? count, {bool compact = false}) => Text(
+      '${count ?? '—'}',
+      style: TextStyle(
+        fontSize: compact ? 18 : 22,
+        fontWeight: FontWeight.w600,
+        color: ink,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: const TextStyle(fontSize: 11, color: muted)),
-          const Spacer(),
-          Text(
-            '${value ?? '—'}',
-            style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w600),
+    );
+    Widget label(String title) => Tooltip(
+      message: title == 'Today'
+          ? 'Assets registered today, based on UTC'
+          : title,
+      child: Text(title, style: labelStyle),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stacked = constraints.maxWidth / 3 < minimumWidth;
+        return Container(
+          key: const Key('asset-summary'),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            border: Border.all(color: line),
+            borderRadius: BorderRadius.circular(6),
           ),
-        ],
-      ),
-    ),
-  );
+          child: stacked
+              ? Column(
+                  children: [
+                    for (var i = 0; i < stats.length; i++) ...[
+                      if (i > 0)
+                        const Divider(height: 1, indent: 14, endIndent: 14),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 6,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(child: label(stats[i].$1)),
+                            const SizedBox(width: 12),
+                            value(stats[i].$2, compact: true),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                )
+              : Row(
+                  children: [
+                    for (final stat in stats)
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 12,
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              value(stat.$2),
+                              const SizedBox(height: 4),
+                              label(stat.$1),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+        );
+      },
+    );
+  }
+
   Widget viewButton(IconData icon, String label, bool choice) => Container(
     color: grid == choice ? const Color(0xffedf3fa) : Colors.white,
     child: IconButton(
