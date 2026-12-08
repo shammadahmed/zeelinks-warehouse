@@ -89,6 +89,20 @@ python scripts/seed.py
 
 The script prompts for your warehouse username and password. This adds six records with `DEMO-` IDs and bundled original illustrations. It skips existing demo IDs and works offline. These are demonstration records; they are not real inventory or real asset photographs. Their timestamps reflect when the seed API calls run. Run the demo against a separate `DATA_DIR` if you want to keep real inventory empty.
 
+## Flutter Android app
+
+The native Android client is in [`mobile/`](mobile/README.md). It uses **https://zeelinks-warehouse.up.railway.app** by default and signs in with the same operator accounts as the website. Its screens reproduce the React dashboard’s branding, summary, grid/list views, search/filter controls, asset forms, details, photographs, and confirmed deletion. Camera/gallery selection and system navigation use native Android controls.
+
+```bash
+cd mobile
+flutter pub get
+flutter run
+# Installable prototype APK:
+flutter build apk --release
+```
+
+Use Flutter 3.50 or newer. The APK is generated at `mobile/build/app/outputs/flutter-apk/app-release.apk`. The [mobile README](mobile/README.md) explains Android tooling, API configuration, secure sessions, photographs, testing, and signing.
+
 ## Deploy to Railway
 
 The repository includes `Dockerfile` and `railway.json`. Railway should use the **Dockerfile** builder from the repository root. The build stage runs `npm ci` and `npm run build`; the Python runtime image contains the resulting `dist/` directory and starts FastAPI on `0.0.0.0:$PORT`. Node.js is used only during the frontend build.

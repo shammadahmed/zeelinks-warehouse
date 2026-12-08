@@ -11,3 +11,6 @@ __pycache__
 .playwright
 screenshots
 docs/screenshots
+
+# Android is a separate client and is not needed in the Python service image.
+mobile/
