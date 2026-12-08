@@ -89,6 +89,35 @@ python scripts/seed.py
 
 The script prompts for your warehouse username and password. This adds six records with `DEMO-` IDs and bundled original illustrations. It skips existing demo IDs and works offline. These are demonstration records; they are not real inventory or real asset photographs. Their timestamps reflect when the seed API calls run. Run the demo against a separate `DATA_DIR` if you want to keep real inventory empty.
 
+## Deploy to Railway
+
+The repository includes `Dockerfile` and `railway.json`. Railway should use the **Dockerfile** builder from the repository root. The build stage runs `npm ci` and `npm run build`; the Python runtime image contains the resulting `dist/` directory and starts FastAPI on `0.0.0.0:$PORT`. Node.js is used only during the frontend build.
+
+1. Connect the GitHub repository to a Railway service and use the repository root as the service root directory.
+2. Select the Dockerfile builder if an existing service still uses a different builder. Remove old build/start command overrides so the Dockerfile’s build and startup commands are used. Do not start `npm run dev` or `npm run preview` as the production server.
+3. Attach a persistent volume mounted at **`/data`** and set **`DATA_DIR=/data`**. This stores SQLite, operator accounts, sessions, and uploaded photographs across redeployments. Use one replica with this SQLite deployment.
+4. Set **`AUTH_COOKIE_SECURE=true`** for Railway’s HTTPS domain.
+5. For initial account setup, set **`AUTH_BOOTSTRAP_USERNAME=operator`** and **`AUTH_BOOTSTRAP_PASSWORD`** to a password you choose (12–256 characters). Both variables must be set together. The account is created at startup only if that username does not already exist; redeploying does not reset its password or revoke its sessions.
+6. Deploy and generate a public domain. Railway’s health check uses `/api/health`. Open the public domain’s root URL and sign in with the bootstrap username and chosen password.
+7. After confirming login, remove **both** bootstrap variables and redeploy. The account remains in the persistent volume. To reset its password later, use a shell connected to the running deployment and run `python -m server.manage operator` against the same `DATA_DIR`.
+
+Bootstrap variables are optional for local usage; the interactive account command remains available. Keep passwords in Railway’s service variables rather than source code. A volume is necessary for durable inventory: without it, a deployment replacement can discard records, accounts, and images.
+
+### Troubleshooting a deployed 404
+
+A structured `NOT_FOUND` response at `/` means the request reached FastAPI, but that path has no matching handler. With this application, a common cause is deploying only Python without building and packaging React: FastAPI mounts the dashboard only when `dist/index.html` exists at startup. The Dockerfile builds and copies this file into the runtime image. Startup logs warn when the frontend build is missing.
+
+Confirm the deployment uses the latest GitHub commit and the Dockerfile builder, that its root directory is the repository root, and that the build logs include `npm run build`. Clear an older custom start command, then redeploy. Test `/api/health` separately to confirm the API is reachable; a successful health check alone does not prove the frontend was packaged. If an API or upload path returns 404, check the requested endpoint or record instead.
+
+### Run the same image locally
+
+```bash
+docker build -t zeelinks-warehouse .
+docker run --rm -p 3001:3001 -v warehouse-data:/data zeelinks-warehouse
+```
+
+While the container is running, use `docker ps` to find its ID and run `docker exec -it <container-id> python -m server.manage operator` to create an account. Open `http://localhost:3001`. The default port is 3001; setting `PORT` uses a different container port. Local HTTP keeps the default `AUTH_COOKIE_SECURE=false`.
+
 ## Development
 
 Use two terminals:
@@ -157,7 +186,7 @@ Asset IDs are 1–80 characters and start with a letter or number. Letters, numb
 
 ### Accounts and permissions
 
-There are **no default credentials** and no public registration endpoint. From an activated Python environment, run `python -m server.manage operator`, enter and confirm your own password, and sign in with username `operator`. Usernames are case-insensitive, 1–50 characters, and accept letters, numbers, dots, dashes, and underscores. Passwords are 12–256 characters and are entered through a hidden prompt. Use a different username in the command to add another operator. Every operator has the same permission to view, create, edit, and delete assets.
+There are **no default credentials** and no public registration endpoint. Hosted deployments can provision an initial account using the optional bootstrap variables described in the Railway setup. From an activated Python environment, run `python -m server.manage operator`, enter and confirm your own password, and sign in with username `operator`. Usernames are case-insensitive, 1–50 characters, and accept letters, numbers, dots, dashes, and underscores. Passwords are 12–256 characters and are entered through a hidden prompt. Use a different username in the command to add another operator. Every operator has the same permission to view, create, edit, and delete assets.
 
 To reset a forgotten password, run the same account command again. It replaces the password hash and invalidates that operator’s sessions. Passwords cannot be recovered from the database. Account commands must use the same `DATA_DIR` as FastAPI; an account created in another directory will not be available to that server.
 
@@ -376,7 +405,7 @@ npm run build
 npm run format:check
 ```
 
-The 54 API tests cover creation, automatic timestamps, photograph retrieval and resizing, unsupported/corrupt/oversized images, validation, duplicate and concurrent IDs, search literal handling, category filters, pagination, sorting, automated sources, persistence across app restart, API documentation, missing records, login failures and throttling, session expiration/rotation/revocation, password resets, CSRF rejection, protected photographs, editing without changing creation timestamps, photograph replacement and cleanup, deletion, concurrent edit/delete requests, structured error contracts, safe validation messages, request IDs, correlated tracebacks, and OpenAPI error schemas. Client checks cover network/JSON failures, error metadata, CSRF headers, expired-session events, aborted requests, and empty success responses. Browser checks exercise field feedback, retained form data, retries, authentication, rendering fallback recovery, and mobile layout.
+The 56 API tests cover creation, automatic timestamps, photograph retrieval and resizing, unsupported/corrupt/oversized images, validation, duplicate and concurrent IDs, search literal handling, category filters, pagination, sorting, automated sources, persistence across app restart, API documentation, missing records, login failures and throttling, session expiration/rotation/revocation, password resets, hosted account bootstrap and restart persistence, CSRF rejection, protected photographs, editing without changing creation timestamps, photograph replacement and cleanup, deletion, concurrent edit/delete requests, structured error contracts, safe validation messages, request IDs, correlated tracebacks, and OpenAPI error schemas. Client checks cover network/JSON failures, error metadata, CSRF headers, expired-session events, aborted requests, and empty success responses. Browser checks exercise field feedback, retained form data, retries, authentication, rendering fallback recovery, and mobile layout. GitHub Actions also builds the deployment image and checks frontend/bundle serving, the assigned port, health, and authentication using an isolated container.
 
 ## Project layout
 
@@ -398,6 +427,7 @@ scripts/
   generate_demo_images.py  Reproducible offline demo illustrations
   browser-check.mjs        Browser workflow checks
   client-errors-check.mjs  API helper verification
+  container-check.py       Deployment image smoke check
 tests/                    API, persistence, and authentication tests
 docs/demo/                Bundled demo illustrations
 screenshots/              Dashboard, form, detail, and mobile images
